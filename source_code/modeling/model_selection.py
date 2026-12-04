@@ -218,7 +218,8 @@ def main():
         shutil.move(str(download_dir), export_dir)
     print(f"  Exported to: {Path(export_dir).resolve()}")
 
-    model = mlflow.sklearn.load_model(export_dir)   # use mlflow.pyfunc.load_model if that's the flavor you logged
+    pyfunc_model = mlflow.pyfunc.load_model(export_dir)
+    model = pyfunc_model.unwrap_python_model()
 
     cloudpickle.register_pickle_by_value(source_code)
     pkl_path = Path("models/pickle_model/model.pkl")
