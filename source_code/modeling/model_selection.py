@@ -6,6 +6,8 @@ import tempfile
 import mlflow
 import json
 import time
+import cloudpickle
+import source_code
 
 from pprint import pprint
 from pathlib import Path
@@ -216,6 +218,14 @@ def main():
         shutil.move(str(download_dir), export_dir)
     print(f"  Exported to: {Path(export_dir).resolve()}")
 
+    model = mlflow.sklearn.load_model(export_dir)   # use mlflow.pyfunc.load_model if that's the flavor you logged
+
+    cloudpickle.register_pickle_by_value(source_code)
+    pkl_path = Path("models/pickle_model/model.pkl")
+    pkl_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(pkl_path, "wb") as f:
+        cloudpickle.dump(model, f)
+        
     # Bake the version info into the export for the /version endpoint
     try:
         prod_mv = client.get_model_version_by_alias(name=model_name, alias="Production")
