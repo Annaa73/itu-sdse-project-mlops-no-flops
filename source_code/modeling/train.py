@@ -861,7 +861,7 @@ def main():
     mlflow.log_param("classification_threshold", optimal_threshold)
 
     # Log the pyfunc model with the SimpleLoggingWrapper as the model artifact
-    wrapper = SimpleLoggingWrapper(model=cnn_model, threshold= optimal_threshold)
+    wrapper = SimpleLoggingWrapper(model=cnn_model)
     mlflow.pyfunc.log_model("model_pyfunc", python_model=wrapper)
     print("Logged pyfunc model to the MLflow run")
 
