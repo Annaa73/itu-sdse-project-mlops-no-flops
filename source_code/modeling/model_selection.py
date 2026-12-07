@@ -29,6 +29,8 @@ from source_code.config import (
 # ----------------
 
 
+# Function Definition
+# ----------------
 
 def get_production_model(client):
     """Fetch the current production model, by alias or by stage.
@@ -60,22 +62,42 @@ def get_production_model(client):
 
 
 def wait_for_deployment(model_name, version, client, stage='Staging', max_attempts=20):
+    
+    """
+    Continuously check model status until either it changes to the target stage or the max
+    number of attempts is reached.
+
+    Returns
+    -------
+    status : bool
+        Variable encoding the success of the model stage transition.
+        True if the model stage changes to the target stage, False otherwise.
+    """
+
     status = False
+
     for attempt in range(max_attempts):
+        
         model_version_details = dict(client.get_model_version(name=model_name, version=version))
+
+        # break the loop on first successful check: transition completed
         if model_version_details['current_stage'] == stage:
             print(f'Transition completed to {stage}')
             status = True
             break
+        
         else:
             print(f"Waiting for transition to {stage} (current: {model_version_details['current_stage']})")
-            time.sleep(2)
+            time.sleep(2)  # wait 2 sec before next attempt
+    
     return status
 
 
 def resolve_model_uri(client):
     """Resolve which model to serve: Production alias, else the newest
     registered version, else the latest run's artifact."""
+    
+    # 1. check for Production alias model
     try:
         mv = client.get_model_version_by_alias(name=model_name, alias="Production")
         source = getattr(mv, "source", None) or mv.storage_location
@@ -83,6 +105,7 @@ def resolve_model_uri(client):
     except Exception:
         pass
 
+    # 2. (no Production alias found) check for newest version
     try:
         versions = client.search_model_versions(f"name='{model_name}'")
         if versions:
@@ -92,11 +115,13 @@ def resolve_model_uri(client):
     except Exception:
         pass
 
+    # 3. if neither 1. or 2. work, use the latest run's artifact
     runs = mlflow.search_runs(experiment_names=[experiment_name], max_results=1, order_by=["start_time DESC"])
     if runs.empty:
         raise RuntimeError(f"No registered {model_name} model and no runs in experiment {experiment_name} - nothing to export")
     return f"runs:/{runs.iloc[0].run_id}/{artifact_path}", "latest run artifact (nothing registered)"
 
+# ----------------
 
 
 def main():
@@ -104,11 +129,10 @@ def main():
     setup_mlflow_tracking(experiment_name)
     print("MLflow tracking URI:", mlflow.get_tracking_uri())
 
-    # 1 :: model selection
-    #      choose most suitable model from candidates,
-    #      test F1 score is the discriminant.
-    #      for models with similar performance, 
-    #      the simplest one is preferred
+
+    # 1. model selection
+    #    choose most suitable model from candidates,
+    #    test F1 score is the discriminant
 
     experiment = mlflow.get_experiment_by_name(experiment_name)
     experiment_ids = [experiment.experiment_id]
@@ -130,10 +154,13 @@ def main():
 
     client = MlflowClient()
 
+
+    # 2. compare production model with best trained model
+    #    promote best trained model if it shows better metrics than production model,
+    #    otherwise keep current production model.
+    #    if no production model is found, immediately promote best trained model
+
     production_model_uri, prod_model_version, prod_model_run_id = get_production_model(client= client)
-
-
-    # 2 :: compare production model with best trained model
 
     train_model_score = experiment_best.get("metrics.test_f1_score")
     if train_model_score is None:
@@ -158,6 +185,10 @@ def main():
             run_id = experiment_best["run_id"]
         else:
             print("Current production model is better. Keeping it.")
+            # !!! POTENTIAL ISSUE: original code does not store the current
+            #     production model run_id, leaving the variable set to None.
+            #     In step 3., we use run_id to retrieve the model, which does
+            #     then not find the production model
     else:
         print("No model in production. The trained model will be promoted.")
         run_id = experiment_best["run_id"]
@@ -165,12 +196,14 @@ def main():
     print(f"Selected run: {run_id}")
 
 
-    # 3 :: promote best model
+    # 3. promote best model (selected in step 2.)
 
     # Find the registered version that belongs to the winning run
     versions = [mv for mv in client.search_model_versions(f"name='{model_name}'") if mv.run_id == run_id]
     if not versions:
         print("Run was not registered yet, registering it now")
+
+        # !!! POTENTIAL ISSUE: see comment in step 2. for why this code might crash due to the run_id value
         model_details = mlflow.register_model(f"runs:/{run_id}/{artifact_path}", name=model_name)
         version = model_details.version
     else:
@@ -203,8 +236,8 @@ def main():
         print(f"{model_name} version {version} is now in Production")
 
 
-    # 4 :: export the serving model to "models/model".
-    #      model version and training timestamp are also stored
+    # 4. save the serving model to the "models/model" directory
+    #    model version and training timestamp are also stored
 
     model_uri, description = resolve_model_uri(client= client)
     print(f"Exporting: {description}")
@@ -218,16 +251,24 @@ def main():
         shutil.move(str(download_dir), export_dir)
     print(f"  Exported to: {Path(export_dir).resolve()}")
 
+
+    # 5. save the serving model also via cloudpickle
+    #    done to compy with requirements of the model validator action,
+    #    it is stored in the "models/pickle_model" directory
+
+    # load model
     pyfunc_model = mlflow.pyfunc.load_model(export_dir)
     model = pyfunc_model.unwrap_python_model()
 
+    # save model with cloudpickle
     cloudpickle.register_pickle_by_value(source_code)
     pkl_path = Path("models/pickle_model/model.pkl")
     pkl_path.parent.mkdir(parents=True, exist_ok=True)
     with open(pkl_path, "wb") as f:
         cloudpickle.dump(model, f)
-        
-    # Bake the version info into the export for the /version endpoint
+
+
+    # 6. Bake the version info into the export for the /version endpoint
     try:
         prod_mv = client.get_model_version_by_alias(name=model_name, alias="Production")
         trained_at = datetime.fromtimestamp(client.get_run(prod_mv.run_id).info.start_time / 1000, tz=timezone.utc).isoformat()
