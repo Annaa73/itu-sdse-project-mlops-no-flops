@@ -1,5 +1,4 @@
-# Imports
-# ----------------
+# ----------------------------- IMPORTS:
 
 import os
 import atexit
@@ -17,19 +16,23 @@ import json
 
 from source_code.config import (
     model_path,
-    experiment_name,
+    experiment_name,            #never used, DELETE it !!!
     upstream_port,
     upstream_host,
     inference_log_path,
-    drift_default_days,
+    drift_default_days,         # Default time window (in days) for drift detection
     drift_baseline_stats_path,
     port,
     drift_ks_pvalue_threshold
 )
 
 # ----------------
+# Architecture overview:
+#   client --> this FastAPI app (public port) --> MLflow scoring server (internal port)
+# The FastAPI app is a thin layer in front of MLflow. It exposes /health, /invocations
+# and /drift, and forwards prediction requests to the scoring server it starts itself.
 
-# Scoring server
+# ----------------------------- SCORING SERVER:
 
 def _start_scoring_server():
     env = os.environ.copy()
@@ -48,10 +51,12 @@ def _start_scoring_server():
     atexit.register(lambda: proc.poll() is None and proc.terminate())
     return proc
 
-# Drift detection
+# ----------------------------- DRIFT DETECTION,
+# it is detected by comparing logged predictions against baseline statistics.
 
 def load_inference_logs(log_path=inference_log_path):
     """Load the inference log JSON file (may not exist yet)."""
+    # No requests have been served yet -> nothing to analyse
     if not Path(log_path).exists():
         print(f"Warning: Inference log not found at {log_path}")
         return []
@@ -79,6 +84,7 @@ def filter_logs_by_time(logs, days=drift_default_days):
                 if timestamp >= cutoff:
                     filtered.append(log)
         except (ValueError, TypeError):
+            # Entries with an unreadable timestamp are kept in 'filtered'
             filtered.append(log)
     return filtered
 
@@ -105,12 +111,14 @@ def calculate_confidence_metrics(confidences):
 
 def check_confidence_drift(current_confidences, baseline_stats):
     """KS test of the current confidence scores against the baseline."""
+    # Without a baseline or enough data there is nothing to compare: report "no drift"
     if not baseline_stats or 'confidence_statistics' not in baseline_stats:
         return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
 
     baseline = baseline_stats['confidence_statistics']
     current_confidences_array = np.array(current_confidences)
 
+    # The KS test needs at least 2 samples
     if len(current_confidences_array) < 2:
         return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
 
@@ -118,9 +126,12 @@ def check_confidence_drift(current_confidences, baseline_stats):
     baseline_std = baseline['std']
     current_mean = float(np.mean(current_confidences_array))
 
+    # Only the baseline's mean/std were saved (not the raw values), so a normal distribution
+    # with the same mean/std is simulated and used as a stand-in for the baseline sample.
     baseline_samples = np.random.normal(baseline_mean, baseline_std, size=len(current_confidences_array))
     ks_statistic, ks_pvalue = ks_2samp(baseline_samples, current_confidences_array)
 
+    # Two independent drift signals: the KS test and a simple shift in the mean
     mean_diff = abs(current_mean - baseline_mean)
     ks_drift = ks_pvalue < drift_ks_pvalue_threshold
     mean_drift = mean_diff > 0.1
@@ -139,6 +150,7 @@ def check_confidence_drift(current_confidences, baseline_stats):
 
 def check_class_distribution_drift(predictions, baseline_stats):
     """KS test of the predicted class distribution against the baseline."""
+    # Without a baseline or any predictions there is nothing to compare: report "no drift"
     if not baseline_stats or 'class_distribution' not in baseline_stats:
         return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
 
@@ -168,6 +180,7 @@ def check_class_distribution_drift(predictions, baseline_stats):
 
 def detect_drift(logs, days=drift_default_days, baseline_stats=None):
     """Main drift detection: confidences + class distribution."""
+    # Only look at recent requests
     filtered_logs = filter_logs_by_time(logs, days=days)
 
     if not filtered_logs:
@@ -180,6 +193,7 @@ def detect_drift(logs, days=drift_default_days, baseline_stats=None):
             'error': 'No logs found',
         }
 
+    # Pull the confidence and prediction values out of the log entries
     confidences = []
     predictions = []
     for log in filtered_logs:
@@ -190,9 +204,11 @@ def detect_drift(logs, days=drift_default_days, baseline_stats=None):
 
     num_samples = len(filtered_logs)
 
+    # Run both drift checks ("or {}" makes a missing baseline behave as "no baseline")
     confidence_results = check_confidence_drift(confidences, baseline_stats or {})
     class_dist_results = check_class_distribution_drift(predictions, baseline_stats or {})
 
+    # Overall drift is True if either checks flags it
     overall_drift = (
         confidence_results.get('drift_detected', False) or
         class_dist_results.get('drift_detected', False)
@@ -220,8 +236,10 @@ def _upstream_health():
         ) as resp:
             return resp.status
     except urllib.error.HTTPError as e:
+        # The server answered with an error status
         return e.code
     except (urllib.error.URLError, TimeoutError, OSError):
+        # Server not reachable yet (still starting up, or crashed)
         return None
 
 
@@ -232,15 +250,20 @@ def _upstream_health():
 # - GET  `/version`     -> the model version and training timestamp of the served model
 # - GET  `/drift`       -> drift detection (KS tests) over the requests logged by the scoring server
 
+
+# --------------------- Handle of the scoring server subprocess
 scoring_proc = None
 app = FastAPI(docs_url=None, openapi_url=None, redoc_url=None)
 
 @app.get("/health")
 def health():
+     # 1. Scoring process has exited -> error
     if scoring_proc is not None and scoring_proc.poll() is not None:
         return Response(content='{"status": "error"}', status_code=503, media_type="application/json")
+    # 2. Scoring server answers its own health check -> ok
     if _upstream_health() == 200:
         return Response(content='{"status": "ok"}', media_type="application/json")
+    # 3. Otherwise it is still starting up
     return Response(content='{"status": "loading"}', status_code=503, media_type="application/json")
 
 @app.get("/version")
@@ -250,6 +273,7 @@ def version():
     if version_file.exists():
         with open(version_file) as f:
             return json.load(f)
+    # Fallback when the model folder has no version file
     return {"model_version": "unknown", "trained_at": None}
 
 @app.post("/invocations")
@@ -290,13 +314,15 @@ def drift(days: int = Query(default=drift_default_days, ge=1)):
     return detect_drift(logs, days=days, baseline_stats=baseline)
 
 
-
+# ----------------------------- MAIN:
 def main():
 
+    # set to global so the /health endpoint can check on the subprocess
     global scoring_proc
     scoring_proc = _start_scoring_server()
 
     # No longer running in a notebook, so we use uvicorn.run directly (no background thread)
+    # host 0.0.0.0 = listen on all network interfaces (needed inside a container)
 
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
     
