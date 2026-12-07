@@ -1,5 +1,4 @@
-# Imports
-# ----------------
+# ----------------------------- IMPORTS:
 
 import time
 import torch
@@ -20,6 +19,7 @@ from mlflow.tracking.client import MlflowClient
 from mlflow.entities.model_registry.model_version_status import ModelVersionStatus
 from pprint import pprint
 
+# Builds the train/validation/test DataLoaders from the raw images
 from source_code.preprocessing import apply_preprocessing
 
 from source_code.helper import (
@@ -41,6 +41,7 @@ from source_code.config import (
     experiment_name
 )
 
+# Training / model hyperparameters and image preprocessing settings
 from source_code.config import (
     num_epochs,
     learning_rate,
@@ -64,7 +65,8 @@ from source_code.config import (
     model_results_path
 )
 
-# ----------------
+
+# ----------------------------- MODEL DEFINITION:
 
 
 class SimpleCNN(nn.Module):
@@ -82,6 +84,7 @@ class SimpleCNN(nn.Module):
         self.conv2 = nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1)
 
         # Max pooling
+        # Halves the height and width each time it is applied
         self.pool = nn.MaxPool2d(kernel_size=2, stride=2)
 
         # Fully connected layers. After 2 max pooling layers: 64x64 -> 32x32 -> 16x16
@@ -108,6 +111,7 @@ class SimpleCNN(nn.Module):
 
         return x
 
+# ----------------------------- TRAINING:
 
 def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, learning_rate=learning_rate, random_seed=random_state):
     """Train the SimpleCNN model on glass vial images."""
@@ -147,6 +151,8 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
         'train_f1': [], 'val_f1': [], 'val_f1_macro': [],
         'best_val_f1_macro': 0.0, 'best_model_state': None,
     }
+
+    # Counter used for early stopping
     epochs_without_improvement = 0
 
     print("\nStarting training...")
@@ -195,6 +201,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
         all_val_preds = []
         all_val_labels = []
 
+        # No gradients needed when validating
         with torch.no_grad():
             for images, labels in val_loader:
                 images = images.to(device)
@@ -217,6 +224,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
         epoch_val_f1 = f1_score(all_val_labels, all_val_preds, average='binary')
         epoch_val_f1_macro = f1_score(all_val_labels, all_val_preds, average='macro')
 
+        # Store this epoch's metrics in the history
         history['train_loss'].append(epoch_train_loss)
         history['val_loss'].append(epoch_val_loss)
         history['train_accuracy'].append(epoch_train_accuracy)
@@ -268,6 +276,8 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
     return model, history
 
 
+# ----------------------------- EVALUATION:
+
 def evaluate_cnn_model(model, test_loader, device, threshold=threshold):
     """Evaluate the model on the test set: accuracy, F1, precision, recall, ROC-AUC."""
     print(f"\n{'='*60}")
@@ -282,6 +292,7 @@ def evaluate_cnn_model(model, test_loader, device, threshold=threshold):
     all_labels = []
     all_probs = []
 
+    # Run the model over the whole test set without computing gradients
     with torch.no_grad():
         for images, labels in test_loader:
             images = images.to(device)
@@ -301,6 +312,7 @@ def evaluate_cnn_model(model, test_loader, device, threshold=threshold):
     all_labels = np.array(all_labels)
     all_probs = np.array(all_probs)
 
+    # Compute the evaluation metrics (ROC-AUC uses probabilities, the rest use hard predictions)
     accuracy = accuracy_score(all_labels, all_preds)
     f1 = f1_score(all_labels, all_preds, average='binary')
     precision = precision_score(all_labels, all_preds, average='binary')
@@ -329,6 +341,7 @@ def evaluate_cnn_model(model, test_loader, device, threshold=threshold):
     mlflow.log_metric("test_recall", recall)
     mlflow.log_metric("test_roc_auc", roc_auc)
 
+    # Returned as plain Python types so they can be saved to JSON later
     return {
         'accuracy': accuracy,
         'f1_score': f1,
@@ -345,6 +358,8 @@ def print_section_header(title):
     print(title)
     print("=" * 50)
 
+
+# ----------------------------- THRESHOLD TUNING:
 
 def tune_threshold(model, val_loader, device, threshold_range=None):
     """Tune the classification threshold to maximize macro F1 on the validation set.
@@ -366,6 +381,7 @@ def tune_threshold(model, val_loader, device, threshold_range=None):
     all_probs = []
     all_labels = []
 
+    # Collect the model's probabilities on the validation set once, then reuse them for every threshold
     with torch.no_grad():
         for images, labels in val_loader:
             images = images.to(device)
@@ -379,9 +395,11 @@ def tune_threshold(model, val_loader, device, threshold_range=None):
     all_probs = np.array(all_probs).flatten()
     all_labels = np.array(all_labels)
 
+    # Fall back to the default threshold if no candidate scores above 0
     best_threshold = threshold
     best_f1 = 0.0
 
+    # Try every candidate threshold and keep the one with the highest macro-F1
     for t in threshold_range:
         preds = (all_probs >= t).astype(int)
         f1_macro = f1_score(all_labels, preds, average='macro')
@@ -401,11 +419,13 @@ def tune_threshold(model, val_loader, device, threshold_range=None):
 
     return best_threshold
 
+# ----------------------------- STATISTICS FOR DRIFT DETECTION:
 
 def calculate_image_statistics(data_loader):
     """Calculate mean and standard deviation per channel for a dataset."""
     print("Calculating image statistics...")
 
+    # Running totals for the R, G, B channels
     total_mean = np.zeros(3)
     total_std = np.zeros(3)
     total_samples = 0
@@ -417,13 +437,16 @@ def calculate_image_statistics(data_loader):
         # Reshape to (batch_size, -1, 3) for channel-wise stats
         batch_images = batch_images.transpose(0, 2, 3, 1).reshape(batch_size, -1, 3)
 
+        # Per-image mean/std for each channel
         batch_mean = batch_images.mean(axis=1)
         batch_std = batch_images.std(axis=1)
 
+        # Sum over the images in the batch so we can average over all images at the end
         total_mean += batch_mean.sum(axis=0)
         total_std += batch_std.sum(axis=0)
         total_samples += batch_size
 
+    # Average of the per-image statistics over the whole dataset
     overall_mean = (total_mean / total_samples).tolist()
     overall_std = (total_std / total_samples).tolist()
 
@@ -437,6 +460,9 @@ def calculate_image_statistics(data_loader):
 
 def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1", threshold=threshold):
     """Compute baseline statistics for drift detection from a dataset."""
+    # The baseline describes what "normal" data looks like
+    # so the deployed /drift endpoint can later compare live data against it.
+
     print(f"\nComputing baseline statistics for drift detection...")
     print(f"Feature layer: {feature_layer}")
 
@@ -519,6 +545,7 @@ def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1",
                 'pred_1_count': prediction_counts[1],
                 'total': prediction_counts[0] + prediction_counts[1],
             },
+            # Spread of the model's output probabilities
             'confidence_statistics': {
                 'mean': float(np.mean(confidences)),
                 'std': float(np.std(confidences)),
@@ -554,6 +581,7 @@ def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1",
         handle.remove()
 
 
+# ----------------------------- MLFLOW MODEL WRAPPER (SERVING):
 class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
     """Wrapper that logs inference requests and returns predictions."""
 
@@ -595,6 +623,8 @@ class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
         print("SimpleLoggingWrapper context loaded successfully!")
 
     def _create_model_from_checkpoint(self, checkpoint):
+        '''Rebuilds the model from a saved checkpoint: create an empty network with the
+            right architecture, then load the saved weights into it.'''
         architecture = checkpoint.get('architecture', 'SimpleCNN')
         if architecture == 'SimpleCNN':
             model = SimpleCNN()
@@ -706,6 +736,7 @@ class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
 
         timestamp = self._get_timestamp_iso()
 
+        # Run each image through the model
         for image_input in image_inputs:
             try:
                 image_tensor = self.preprocess_image(image_input)
@@ -721,6 +752,7 @@ class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
                 raw_outputs.append(round(float(prob), 4))
 
                 image_identifier = "<bytes>" if isinstance(image_input, bytes) else str(image_input)
+                # Record the request (this log is what drift detection can use)
                 log_entry = {
                     'timestamp': timestamp,
                     'image_path': image_identifier,
@@ -743,6 +775,7 @@ class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
             'num_samples': len(image_inputs),
         }
 
+# ----------------------------- MODEL REGISTRY HELPERS:
 
 def wait_until_ready(model_name, model_version, max_attempts=10):
     """Wait until the model version is READY in the registry."""
@@ -761,16 +794,27 @@ def wait_until_ready(model_name, model_version, max_attempts=10):
     print(f"Model {model_name} version {model_version} did not become READY after {max_attempts} attempts")
     return False
 
+# ----------------------------- MAIN:
 
 def main():
+    # Overall flow:
+        #   1. Set up output folder, MLflow and device
+        #   2. Load the data and save training-set image statistics
+        #   3. Train the model, tune the threshold, evaluate on the test set
+        #   4. Compute and save drift baseline statistics
+        #   5. Save the model and results to disk
+        #   6. Log, register and stage the model in MLflow    
     
+    # ---- 1. Setup ----
     Path(artifact_dir).mkdir(parents=True, exist_ok=True)
     setup_mlflow_tracking(experiment_name)
     print("MLflow tracking URI:", mlflow.get_tracking_uri())
-    
+
+    # Use the GPU if available, otherwise CPU
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Device:", device)
-    
+
+    # ---- 2. Data ----
     train_loader, val_loader, test_loader = apply_preprocessing()
 
     # Save the image statistics of the training set as an artifact
@@ -807,6 +851,7 @@ def main():
     mlflow.log_param("total_parameters", model_params)
     mlflow.log_param("trainable_parameters", trainable_params)
 
+    # ---- 3. Training, threshold tuning and evaluation ----
     cnn_model, training_history = train_cnn_model(
         train_loader, val_loader,
         num_epochs=num_epochs,
@@ -821,6 +866,7 @@ def main():
     # Evaluate on test set with optimal threshold
     test_results = evaluate_cnn_model(cnn_model, test_loader, device=device, threshold=optimal_threshold)
 
+    # ---- 4. Drift baseline ----
     baseline_stats = compute_baseline_statistics(cnn_model, val_loader, device= device, threshold=optimal_threshold)
 
     with open(drift_baseline_stats_path, 'w') as f:
@@ -840,6 +886,7 @@ def main():
     mlflow.log_metric("baseline_confidence_std", baseline_stats['confidence_statistics']['std'])
     mlflow.log_artifact(drift_baseline_stats_path, "drift_detection")
 
+    # ---- 5. Save model and results ----#
     print("\nSaving model artifacts...")
 
     # Save model state dict
@@ -860,11 +907,14 @@ def main():
 
     mlflow.log_param("classification_threshold", optimal_threshold)
 
+    # ---- 6. Log, register and stage the model in MLflow ----
+    
     # Log the pyfunc model with the SimpleLoggingWrapper as the model artifact
     wrapper = SimpleLoggingWrapper(model=cnn_model)
     mlflow.pyfunc.log_model("model_pyfunc", python_model=wrapper)
     print("Logged pyfunc model to the MLflow run")
 
+    # Register the logged model in the model registry, then wait until it is usable
     model_uri = f"runs:/{run.info.run_id}/model_pyfunc"
     model_details = mlflow.register_model(model_uri=model_uri, name=model_name)
     wait_until_ready(model_details.name, model_details.version)
@@ -875,6 +925,7 @@ def main():
     print(f"  Stage: {model_details.current_stage}")
 
     # Transition to staging
+    # archive_existing_versions=True moves any older Staging version to Archived
     client = MlflowClient()
     client.transition_model_version_stage(
         name=model_name,
@@ -882,6 +933,7 @@ def main():
         stage="Staging",
         archive_existing_versions=True,
     )
+    # Tags and the "best" alias make this version easy to find in the registry
     client.set_model_version_tag(model_name, model_details.version, "deployed_to", "staging")
     client.set_model_version_tag(model_name, model_details.version, "task", "classification")
     client.set_registered_model_alias(name=model_name, alias="best", version=str(model_details.version))
@@ -902,5 +954,6 @@ def main():
     print(f"  Test F1-score: {test_results['f1_score']:.4f}")
     print(f"  Registered model: {model_name} version {model_details.version} (Staging)")
 
+# ----------------------------- RUNNING THE CODE:
 if __name__ == "__main__":
     main()
