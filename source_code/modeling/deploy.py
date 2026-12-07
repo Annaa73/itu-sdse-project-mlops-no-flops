@@ -16,7 +16,6 @@ import json
 
 from source_code.config import (
     model_path,
-    experiment_name,            #never used, DELETE it !!!
     upstream_port,
     upstream_host,
     inference_log_path,
