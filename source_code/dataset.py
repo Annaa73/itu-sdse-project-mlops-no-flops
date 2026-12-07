@@ -8,11 +8,10 @@ import boto3
 from botocore.config import Config
 from botocore import UNSIGNED
 
-#for running dvc
+# Subprocess is used to execute DVC commands.
 import subprocess
 
 from source_code.config import (
-    #originally here was also BASE_URL, but it is never used so I removed it
     S3_ENDPOINT,
     S3_BUCKET
 )
@@ -42,7 +41,8 @@ def _download_file_with_boto3(s3_client, key, output_path):
 
 def _get_s3_key_from_url(url):
     # URL format: https://itudsip.hel1.your-objectstorage.com/data/images/metadata.csv
-    # Bucket: data, Key: images/metadata.csv
+    # Corresponding bucket: data
+    # Corresponding key: images/metadata.csv
     return url.replace(f"{S3_ENDPOINT}/{S3_BUCKET}/", "")
 
 def download_with_dvc(url, out_path):
@@ -61,6 +61,7 @@ def download_files_from_metadata(metadata_path, output_dir, prefix=""):
     s3_client = _setup_s3_client()
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
+    # The CSV rows contain the filenames used to locate the corresponding objects in S3.
     with open(metadata_path) as f:
         reader = csv.DictReader(f)
         rows = list(reader)
@@ -69,6 +70,7 @@ def download_files_from_metadata(metadata_path, output_dir, prefix=""):
     skipped_count = 0
     failed_count = 0
 
+    # File downloads are handled concurrently using a thread pool.
     with ThreadPoolExecutor(max_workers=8) as executor:
         futures = {}
         for row in rows:
