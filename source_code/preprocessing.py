@@ -1,5 +1,4 @@
-### Data preprocessing
-# = splitting data into train/validation/test sets, applying their respective transformations and creating dataloaders
+# Data preprocessing: split data into train/validation/test sets, define their transforms, and create DataLoaders.
 
 #-------------------------------------------- IMPORTS
 import numpy as np
@@ -24,6 +23,7 @@ from source_code.helper import (GlassVialDataset)
 
 #-------------------------------------------- FUNCTIONS
 def define_transforms():
+    """Return train_transforms and eval_transforms"""
     print("Defining image transforms...")
 
     # Training transforms with data augmentation
@@ -36,7 +36,7 @@ def define_transforms():
         transforms.Normalize(mean=transform_mean, std=transform_std),
     ])
 
-    # Validation transforms (no augmentation)
+    # Validation transforms (val + test, no augmentation)
     val_transforms = transforms.Compose([
         transforms.Resize(image_size),
         transforms.ToTensor(),
@@ -77,7 +77,7 @@ def load_image_dataset():
     return image_dataset
 
 def split_dataset(image_dataset, train_ratio=0.70, val_ratio=0.15, test_ratio=0.15, random_seed=42):
-    """Stratified split so both classes keep the same balance in every set."""
+    """Stratified split so both classes (labels 0/1) keep the same balance in every set."""
     print(f"\nSplitting dataset into train ({train_ratio}), val ({val_ratio}), test ({test_ratio})...")
 
     np.random.seed(random_seed)
@@ -126,6 +126,8 @@ def split_dataset(image_dataset, train_ratio=0.70, val_ratio=0.15, test_ratio=0.
 
 
 def create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=batch_size):
+    """Apply GlassVialDataset (from helper.py) to each split, so images are loaded
+    and transformed when accessed, then build the train/val/test DataLoaders."""
     print(f"\nCreating DataLoaders with batch_size={batch_size}...")
 
     train_paths, train_labels = zip(*train_dataset) if train_dataset else ([], [])
@@ -149,12 +151,15 @@ def create_dataloaders(train_dataset, val_dataset, test_dataset, train_transform
 
     return train_loader, val_loader, test_loader
 
-# ----------------------------------Function wrapping everything together (and will be used in train.py)
+#-------------------------------------------- PIPELINE
 def apply_preprocessing():
+    """Run the full preprocessing pipeline; used by train.py."""
     train_transforms, val_transforms = define_transforms()
-    #split_dataset
+
+    # Load (path, label) pairs and split them into train/val/test
     image_dataset = load_image_dataset()
     train_dataset, val_dataset, test_dataset = split_dataset(image_dataset)
-    # apply transformations and make data loaders
+
+    # Apply transformations and make data loaders
     train_loader, val_loader, test_loader = create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=batch_size)
     return train_loader, val_loader, test_loader
