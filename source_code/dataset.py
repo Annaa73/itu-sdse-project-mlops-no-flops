@@ -2,6 +2,7 @@
 
 import csv
 from pathlib import Path
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import boto3
@@ -13,7 +14,9 @@ import subprocess
 
 from source_code.config import (
     S3_ENDPOINT,
-    S3_BUCKET
+    S3_BUCKET,
+    CLASS_NAMES_PATH,
+    ARTIFACT_DIR
 )
 
 # ----------------------------- FUNCTIONS:
@@ -107,6 +110,13 @@ def main():
 
     # Download the actual images listed in metadata files
     pull_data_from_dvc()
+
+    # Store artifact mapping class Nb. -> class name
+    Path(ARTIFACT_DIR).mkdir(parents=True, exist_ok=True)
+    class_names = {0: "good", 1: "defective"}
+    with open(CLASS_NAMES_PATH, "w") as f:
+        json.dump(class_names, f, indent=2)
+    print(f"Class names saved to {CLASS_NAMES_PATH}")
 
 
 # ----------------------------- RUNNING THE CODE:

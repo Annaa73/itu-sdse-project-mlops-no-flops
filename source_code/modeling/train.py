@@ -806,7 +806,7 @@ def main():
         #   6. Log, register and stage the model in MLflow    
     
     # ---- 1. Setup ----
-    Path(ARTIFACT_DIR).mkdir(parents=True, exist_ok=True)
+    Path(ARTIFACT_DIR).mkdir(parents=True, exist_ok=True)  # safety net, dir already created in dataset.py
     setup_mlflow_tracking(EXPERIMENT_NAME)
     print("MLflow tracking URI:", mlflow.get_tracking_uri())
 
