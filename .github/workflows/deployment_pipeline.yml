@@ -157,5 +157,5 @@ jobs:
       # "./..." runs every test file in the repo
       - name: Run Go deployment tests
         env:
-          MODEL_URL: https://mlops-itu-noflops.graydesert-0cd3d5a6.germanywestcentral.azurecontainerapps.io/
+          MODEL_URL: https://mlops-itu-noflops.graydesert-0cd3d5a6.germanywestcentral.azurecontainerapps.io
         run: go test -tags deployment ./...
