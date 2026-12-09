@@ -75,11 +75,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-      - name: Checkout code                       #probably not needed here - try to exclude it                  
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false              #hide token code
-
       - name: Run Model Inference Test Action
         uses: lasselundstenjensen/itu-sdse-project-model-validator@main
  
