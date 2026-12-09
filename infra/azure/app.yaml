@@ -9,8 +9,7 @@
 #   __RESOURCE_GROUP__   resource group holding the Container Apps environment
 #   __ENVIRONMENT__      name of the Container Apps environment
 
-
-name: mlops-itu-noflops  # app name
+name: mlops-itu-noflops             #app name - should be the same as we have in Github under secrets and variables (it is just a var)
 type: Microsoft.App/containerApps
 location: Germany West Central  # location determined by account permissions
 

@@ -76,7 +76,7 @@ func Pipeline(ctx context.Context) error {
 
 		// Publish the deployment container to GitHub Container Registry.
 		addr, err := deploy.
-			WithRegistryAuth("ghcr.io", os.Getenv("GITHUB_ACTOR"), secret).
+			WithRegistryAuth("ghcr.io", os.Getenv("GITHUB_ACTOR"), secret). 	//use secret to authenticate
 			Publish(ctx, ref)
 		if err != nil {
 			return err
@@ -115,12 +115,12 @@ func baseContainer(client *dagger.Client) *dagger.Container {
 		WithWorkdir("/app").
 		WithExec([]string{"uv", "sync"})
 
-	return python
+	return python					//python = our base container
 }
 
 // dataStage runs the dataset module to prepare the data for model training.
 func dataStage(python *dagger.Container) *dagger.Container {
-	return python.WithExec([]string{"uv", "run", "python", "-m", "source_code.dataset"})
+	return python.WithExec([]string{"uv", "run", "python", "-m", "source_code.dataset"})	//run dataset from source_code
 }
 
 // trainStage runs the model training module using the prepared dataset.
@@ -137,7 +137,7 @@ func selectionStage(train *dagger.Container) *dagger.Container {
 func deployStage(selection *dagger.Container) *dagger.Container {
 	return selection.
 		WithExposedPort(5001).
-		WithEntrypoint([]string{"uv", "run", "--no-sync", "python", "-m", "source_code.modeling.deploy"})
+		WithEntrypoint([]string{"uv", "run", "--no-sync", "python", "-m", "source_code.modeling.deploy"})		//define what the container should do when it's started later
 }
 
 // Helper functions used to make the pipeline conditions easier to test.

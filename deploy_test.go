@@ -12,7 +12,7 @@ import (
 func TestDeployedEndpoints(t *testing.T) {
 
 	// Get the MODEL_URL without it the test is skipped
-	url := os.Getenv("MODEL_URL")
+	url := os.Getenv("MODEL_URL")		// MODEL_URL is specified in deployment_workflow.yml
 	if url == "" {
 		t.Skip("MODEL_URL not set")
 	}
