@@ -1,26 +1,18 @@
 # Azure Container Apps spec: the equivalent of the DigitalOcean App Platform
 # "app spec". It runs the model-serving Docker image from ghcr.io. Your
 # pipeline builds and pushes the image; Azure only pulls and runs it.
-#
-# One-time setup: make the GHCR package public (Package settings -> Change
-# visibility) so Azure can pull it without credentials. If you keep it private,
-# add a `registries` entry plus a secret (see the note below the spec).
-#
-# Placeholders to fill in from your pipeline / Azure setup:
+
+# Placeholders to fill in from the github workflow:
 #   __OWNER__            GitHub user or org, lowercased (ghcr.io/__OWNER__/model-serve)
-#   __TAG__              exact image tag your pipeline pushed (e.g. commit SHA)
-#   __SUBSCRIPTION_ID__  your Azure subscription ID
+#   __TAG__              exact image tag the pipeline pushed (commit SHA)
+#   __SUBSCRIPTION_ID__  Azure subscription ID
 #   __RESOURCE_GROUP__   resource group holding the Container Apps environment
 #   __ENVIRONMENT__      name of the Container Apps environment
-#
-# Deploy with:
-#   az containerapp create -g __RESOURCE_GROUP__ --yaml azure-app.yml
-#   (use `az containerapp update ... --yaml` for later changes)
 
-name: mlops-itu-noflops
+
+name: mlops-itu-noflops  # app name
 type: Microsoft.App/containerApps
-# Frankfurt equivalent of fra1. Must match the environment's region.
-location: Germany West Central
+location: Germany West Central  # location determined by account permissions
 
 properties:
   managedEnvironmentId: /subscriptions/__SUBSCRIPTION_ID__/resourceGroups/__RESOURCE_GROUP__/providers/Microsoft.App/managedEnvironments/__ENVIRONMENT__
@@ -39,7 +31,7 @@ properties:
   template:
     containers:
       - name: model-serve
-        image: ghcr.io/__OWNER__/model-serve:__TAG__
+        image: ghcr.io/__OWNER__/model-serve:__TAG__  # the image uploaded by the Go pipeline
         resources:
           # Consumption plan only allows fixed CPU/memory pairs; 1 vCPU
           # pairs with 2Gi. For 1Gi of RAM use cpu: 0.5 instead.
