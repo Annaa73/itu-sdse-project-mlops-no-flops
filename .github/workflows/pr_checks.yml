@@ -37,6 +37,7 @@ jobs:
 
   # 2. pipeline
   # load data, train and select model, no deployment step for PRs
+  # since we will only use pull requests here, Github token is not needed here
   pipeline:
     needs: pipeline_tests
     runs-on: ubuntu-latest
@@ -71,7 +72,7 @@ jobs:
     needs: pipeline
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout code                   #remove
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
