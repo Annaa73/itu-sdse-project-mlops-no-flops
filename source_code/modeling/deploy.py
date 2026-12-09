@@ -15,14 +15,14 @@ from pathlib import Path
 import json
 
 from source_code.config import (
-    model_path,
-    upstream_port,
-    upstream_host,
-    inference_log_path,
-    drift_default_days,         # Default time window (in days) for drift detection
-    drift_baseline_stats_path,
-    port,
-    drift_ks_pvalue_threshold
+    MODEL_PATH,
+    UPSTREAM_PORT,
+    UPSTREAM_HOST,
+    INFERENCE_LOG_PATH,
+    DRIFT_DEFAULT_DAYS,         # Default time window (in days) for drift detection
+    DRIFT_BASELINE_STATS_PATH,
+    PORT,
+    DRIFT_KS_PVALUE_THRESHOLD
 )
 
 # ----------------
@@ -41,10 +41,10 @@ def _start_scoring_server():
     env["PATH"] = os.pathsep.join([interpreter_bin, env.get("PATH", "")])
     proc = subprocess.Popen([
         sys.executable, "-m", "mlflow", "models", "serve",
-        "-m", model_path,
-        "-p", str(upstream_port),
+        "-m", MODEL_PATH,
+        "-p", str(UPSTREAM_PORT),
         "--workers", "1",
-        "--host", upstream_host,
+        "--host", UPSTREAM_HOST,
         "--no-conda",
     ], env=env)
     atexit.register(lambda: proc.poll() is None and proc.terminate())
@@ -53,7 +53,7 @@ def _start_scoring_server():
 # ----------------------------- DRIFT DETECTION,
 # it is detected by comparing logged predictions against baseline statistics.
 
-def load_inference_logs(log_path=inference_log_path):
+def load_inference_logs(log_path=INFERENCE_LOG_PATH):
     """Load the inference log JSON file (may not exist yet)."""
     # No requests have been served yet -> nothing to analyse
     if not Path(log_path).exists():
@@ -69,7 +69,7 @@ def load_inference_logs(log_path=inference_log_path):
         print(f"Warning: Failed to load inference log: {e}")
         return []
 
-def filter_logs_by_time(logs, days=drift_default_days):
+def filter_logs_by_time(logs, days=DRIFT_DEFAULT_DAYS):
     """Only keep log entries from the last N days."""
     if not logs:
         return []
@@ -89,11 +89,11 @@ def filter_logs_by_time(logs, days=drift_default_days):
 
 def load_baseline_stats():
     """Load the baseline statistics written during training."""
-    if not Path(drift_baseline_stats_path).exists():
-        print(f"Warning: Baseline stats not found at {drift_baseline_stats_path}")
+    if not Path(DRIFT_BASELINE_STATS_PATH).exists():
+        print(f"Warning: Baseline stats not found at {DRIFT_BASELINE_STATS_PATH}")
         return None
     try:
-        with open(drift_baseline_stats_path, 'r') as f:
+        with open(DRIFT_BASELINE_STATS_PATH, 'r') as f:
             return json.load(f)
     except Exception as e:
         print(f"Warning: Failed to load baseline stats: {e}")
@@ -112,14 +112,14 @@ def check_confidence_drift(current_confidences, baseline_stats):
     """KS test of the current confidence scores against the baseline."""
     # Without a baseline or enough data there is nothing to compare: report "no drift"
     if not baseline_stats or 'confidence_statistics' not in baseline_stats:
-        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
+        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD}
 
     baseline = baseline_stats['confidence_statistics']
     current_confidences_array = np.array(current_confidences)
 
     # The KS test needs at least 2 samples
     if len(current_confidences_array) < 2:
-        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
+        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD}
 
     baseline_mean = baseline['mean']
     baseline_std = baseline['std']
@@ -132,7 +132,7 @@ def check_confidence_drift(current_confidences, baseline_stats):
 
     # Two independent drift signals: the KS test and a simple shift in the mean
     mean_diff = abs(current_mean - baseline_mean)
-    ks_drift = ks_pvalue < drift_ks_pvalue_threshold
+    ks_drift = ks_pvalue < DRIFT_KS_PVALUE_THRESHOLD
     mean_drift = mean_diff > 0.1
     drift_detected = bool(ks_drift or mean_drift)
 
@@ -143,7 +143,7 @@ def check_confidence_drift(current_confidences, baseline_stats):
         'current_mean': current_mean,
         'baseline_mean': baseline_mean,
         'drift_detected': drift_detected,
-        'threshold_ks': drift_ks_pvalue_threshold,
+        'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD,
         'threshold_mean': 0.1,
     }
 
@@ -151,14 +151,14 @@ def check_class_distribution_drift(predictions, baseline_stats):
     """KS test of the predicted class distribution against the baseline."""
     # Without a baseline or any predictions there is nothing to compare: report "no drift"
     if not baseline_stats or 'class_distribution' not in baseline_stats:
-        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
+        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD}
 
     baseline = baseline_stats['class_distribution']
     baseline_total = baseline['total']
     current_total = len(predictions)
 
     if current_total == 0:
-        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': drift_ks_pvalue_threshold}
+        return {'ks_statistic': 0.0, 'ks_pvalue': 1.0, 'drift_detected': False, 'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD}
 
     baseline_prop_0 = baseline['class_0_count'] / baseline_total
     baseline_prop_1 = baseline['class_1_count'] / baseline_total
@@ -167,17 +167,17 @@ def check_class_distribution_drift(predictions, baseline_stats):
     baseline_samples = np.random.choice([0, 1], size=baseline_total, p=baseline_dist)
     ks_statistic, ks_pvalue = ks_2samp(baseline_samples, predictions)
 
-    ks_drift = ks_pvalue < drift_ks_pvalue_threshold
+    ks_drift = ks_pvalue < DRIFT_KS_PVALUE_THRESHOLD
     drift_detected = bool(ks_drift)
 
     return {
         'ks_statistic': float(ks_statistic),
         'ks_pvalue': float(ks_pvalue),
         'drift_detected': drift_detected,
-        'threshold_ks': drift_ks_pvalue_threshold,
+        'threshold_ks': DRIFT_KS_PVALUE_THRESHOLD,
     }
 
-def detect_drift(logs, days=drift_default_days, baseline_stats=None):
+def detect_drift(logs, days=DRIFT_DEFAULT_DAYS, baseline_stats=None):
     """Main drift detection: confidences + class distribution."""
     # Only look at recent requests
     filtered_logs = filter_logs_by_time(logs, days=days)
@@ -230,7 +230,7 @@ def _upstream_health():
     """Return the scoring server's /health status code, None if unreachable."""
     try:
         with urllib.request.urlopen(
-            f"http://{upstream_host}:{upstream_port}/health",
+            f"http://{UPSTREAM_HOST}:{UPSTREAM_PORT}/health",
             timeout=1.0,
         ) as resp:
             return resp.status
@@ -268,7 +268,7 @@ def health():
 @app.get("/version")
 def version():
     """Model version of the served model (watched by the monitoring platform)."""
-    version_file = Path(model_path) / "version.json"
+    version_file = Path(MODEL_PATH) / "version.json"
     if version_file.exists():
         with open(version_file) as f:
             return json.load(f)
@@ -280,7 +280,7 @@ def version():
 async def invocations(request: Request):
     body = await request.body()
     req = urllib.request.Request(
-        f"http://{upstream_host}:{upstream_port}/invocations",
+        f"http://{UPSTREAM_HOST}:{UPSTREAM_PORT}/invocations",
         data=body,
         headers={"Content-Type": request.headers.get("content-type", "application/json")},
         method="POST",
@@ -306,9 +306,9 @@ async def invocations(request: Request):
         )
 
 @app.get("/drift")
-def drift(days: int = Query(default=drift_default_days, ge=1)):
+def drift(days: int = Query(default=DRIFT_DEFAULT_DAYS, ge=1)):
     """Run drift detection over the requests logged by the scoring server."""
-    logs = load_inference_logs(inference_log_path)
+    logs = load_inference_logs(INFERENCE_LOG_PATH)
     baseline = load_baseline_stats()
     return detect_drift(logs, days=days, baseline_stats=baseline)
 
@@ -323,7 +323,7 @@ def main():
     # No longer running in a notebook, so we use uvicorn.run directly (no background thread)
     # host 0.0.0.0 = listen on all network interfaces (needed inside a container)
 
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="info")
     
     # Dropped the manual shutdown: since stopping now happens automatically
 

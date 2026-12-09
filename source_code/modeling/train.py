@@ -37,32 +37,32 @@ from sklearn.metrics import (
 )
 
 from source_code.config import (
-    artifact_dir,
-    experiment_name
+    ARTIFACT_DIR,
+    EXPERIMENT_NAME
 )
 
 # Training / model hyperparameters and image preprocessing settings
 from source_code.config import (
-    num_epochs,
-    learning_rate,
-    random_state,
-    scheduler_patience,
-    early_stop_patience,
-    threshold,
-    num_classes,
-    batch_size,
-    image_size,
-    transform_mean,
-    transform_std,
-    model_name
+    NUM_EPOCHS,
+    LEARNING_RATE,
+    RANDOM_STATE,
+    SCHEDULER_PATIENCE,
+    EARLY_STOP_PATIENCE,
+    THRESHOLD,
+    NUM_CLASSES,
+    BATCH_SIZE,
+    IMAGE_SIZE,
+    TRANSFORM_MEAN,
+    TRANSFORM_STD,
+    MODEL_NAME
 )
 
 from source_code.config import (
-    image_statistics_path,
-    drift_baseline_stats_path,
-    inference_log_path,
-    pytorch_model_path,
-    model_results_path
+    IMAGE_STATISTICS_PATH,
+    DRIFT_BASELINE_STATS_PATH,
+    INFERENCE_LOG_PATH,
+    PYTORCH_MODEL_PATH,
+    MODEL_RESULTS_PATH
 )
 
 
@@ -113,7 +113,7 @@ class SimpleCNN(nn.Module):
 
 # ----------------------------- TRAINING:
 
-def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, learning_rate=learning_rate, random_seed=random_state):
+def train_cnn_model(train_loader, val_loader, device, num_epochs=NUM_EPOCHS, learning_rate=LEARNING_RATE, random_seed=RANDOM_STATE):
     """Train the SimpleCNN model on glass vial images."""
     print(f"\n{'='*60}")
     print("TRAINING CNN MODEL")
@@ -143,7 +143,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
     optimizer = optim.Adam(model.parameters(), lr=learning_rate)
 
     # Halve the learning rate when validation macro-F1 plateaus
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=scheduler_patience)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="max", factor=0.5, patience=SCHEDULER_PATIENCE)
 
     history = {
         'train_loss': [], 'val_loss': [],
@@ -182,7 +182,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
             # Calculate metrics (logits -> probabilities)
             train_running_loss += loss.item()
             probs = torch.sigmoid(logits)
-            predicted = (probs >= threshold).float().view(-1)
+            predicted = (probs >= THRESHOLD).float().view(-1)
             train_total += labels.size(0)
             train_correct += (predicted == labels.view(-1)).sum().item()
 
@@ -212,7 +212,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
 
                 val_running_loss += loss.item()
                 probs = torch.sigmoid(logits)
-                predicted = (probs >= threshold).float().view(-1)
+                predicted = (probs >= THRESHOLD).float().view(-1)
                 val_total += labels.size(0)
                 val_correct += (predicted == labels.view(-1)).sum().item()
 
@@ -246,8 +246,8 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
             epochs_without_improvement = 0
         else:
             epochs_without_improvement += 1
-            if epochs_without_improvement >= early_stop_patience:
-                print(f"\nEarly stopping: no macro-F1 improvement for {early_stop_patience} consecutive epochs")
+            if epochs_without_improvement >= EARLY_STOP_PATIENCE:
+                print(f"\nEarly stopping: no macro-F1 improvement for {EARLY_STOP_PATIENCE} consecutive epochs")
                 break
 
         # Print epoch results
@@ -278,7 +278,7 @@ def train_cnn_model(train_loader, val_loader, device, num_epochs=num_epochs, lea
 
 # ----------------------------- EVALUATION:
 
-def evaluate_cnn_model(model, test_loader, device, threshold=threshold):
+def evaluate_cnn_model(model, test_loader, device, threshold=THRESHOLD):
     """Evaluate the model on the test set: accuracy, F1, precision, recall, ROC-AUC."""
     print(f"\n{'='*60}")
     print("EVALUATING CNN MODEL")
@@ -396,7 +396,7 @@ def tune_threshold(model, val_loader, device, threshold_range=None):
     all_labels = np.array(all_labels)
 
     # Fall back to the default threshold if no candidate scores above 0
-    best_threshold = threshold
+    best_threshold = THRESHOLD
     best_f1 = 0.0
 
     # Try every candidate threshold and keep the one with the highest macro-F1
@@ -458,7 +458,7 @@ def calculate_image_statistics(data_loader):
     }
 
 
-def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1", threshold=threshold):
+def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1", threshold=THRESHOLD):
     """Compute baseline statistics for drift detection from a dataset."""
     # The baseline describes what "normal" data looks like
     # so the deployed /drift endpoint can later compare live data against it.
@@ -585,7 +585,7 @@ def compute_baseline_statistics(model, data_loader, device, feature_layer="fc1",
 class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
     """Wrapper that logs inference requests and returns predictions."""
 
-    def __init__(self, model=None, model_path=None, log_path=Path(inference_log_path), threshold=threshold):
+    def __init__(self, model=None, model_path=None, log_path=Path(INFERENCE_LOG_PATH), threshold=THRESHOLD):
         self.model = model
         self.model_path = model_path
         self.log_path = Path(log_path)
@@ -593,9 +593,9 @@ class SimpleLoggingWrapper(mlflow.pyfunc.PythonModel):
 
         # Transform for preprocessing images (same as training, no augmentation)
         self.transform = transforms.Compose([
-            transforms.Resize(image_size),
+            transforms.Resize(IMAGE_SIZE),
             transforms.ToTensor(),
-            transforms.Normalize(mean=transform_mean, std=transform_std),
+            transforms.Normalize(mean=TRANSFORM_MEAN, std=TRANSFORM_STD),
         ])
 
         # Device for inference
@@ -806,8 +806,8 @@ def main():
         #   6. Log, register and stage the model in MLflow    
     
     # ---- 1. Setup ----
-    Path(artifact_dir).mkdir(parents=True, exist_ok=True)
-    setup_mlflow_tracking(experiment_name)
+    Path(ARTIFACT_DIR).mkdir(parents=True, exist_ok=True)
+    setup_mlflow_tracking(EXPERIMENT_NAME)
     print("MLflow tracking URI:", mlflow.get_tracking_uri())
 
     # Use the GPU if available, otherwise CPU
@@ -819,15 +819,15 @@ def main():
 
     # Save the image statistics of the training set as an artifact
     image_stats = calculate_image_statistics(train_loader)
-    with open(image_statistics_path, "w") as f:
+    with open(IMAGE_STATISTICS_PATH, "w") as f:
         json.dump(image_stats, f, indent=2)
-    print(f"Image statistics saved to {image_statistics_path}")
+    print(f"Image statistics saved to {IMAGE_STATISTICS_PATH}")
 
 
     print_section_header("CNN MODEL TRAINING")
 
-    torch.manual_seed(random_state)
-    np.random.seed(random_state)
+    torch.manual_seed(RANDOM_STATE)
+    np.random.seed(RANDOM_STATE)
 
     if mlflow.active_run():
         mlflow.end_run()
@@ -837,13 +837,13 @@ def main():
 
     # Log parameters to MLflow
     mlflow.log_param("model_architecture", "SimpleCNN")
-    mlflow.log_param("batch_size", batch_size)
-    mlflow.log_param("num_epochs", num_epochs)
-    mlflow.log_param("learning_rate", learning_rate)
-    mlflow.log_param("initial_threshold", threshold)
-    mlflow.log_param("num_classes", num_classes)
+    mlflow.log_param("batch_size", BATCH_SIZE)
+    mlflow.log_param("num_epochs", NUM_EPOCHS)
+    mlflow.log_param("learning_rate", LEARNING_RATE)
+    mlflow.log_param("initial_threshold", THRESHOLD)
+    mlflow.log_param("num_classes", NUM_CLASSES)
     mlflow.log_param("image_size", "64x64")
-    mlflow.log_param("random_seed", random_state)
+    mlflow.log_param("random_seed", RANDOM_STATE)
 
     # Log model architecture details
     model_params = sum(p.numel() for p in SimpleCNN().parameters())
@@ -854,10 +854,10 @@ def main():
     # ---- 3. Training, threshold tuning and evaluation ----
     cnn_model, training_history = train_cnn_model(
         train_loader, val_loader,
-        num_epochs=num_epochs,
-        learning_rate=learning_rate,
+        num_epochs=NUM_EPOCHS,
+        learning_rate=LEARNING_RATE,
         device=device,
-        random_seed=random_state,
+        random_seed=RANDOM_STATE,
     )
 
     # Tune threshold on validation set
@@ -869,9 +869,9 @@ def main():
     # ---- 4. Drift baseline ----
     baseline_stats = compute_baseline_statistics(cnn_model, val_loader, device= device, threshold=optimal_threshold)
 
-    with open(drift_baseline_stats_path, 'w') as f:
+    with open(DRIFT_BASELINE_STATS_PATH, 'w') as f:
         json.dump(baseline_stats, f, indent=2)
-    print(f"Baseline statistics saved to {drift_baseline_stats_path}")
+    print(f"Baseline statistics saved to {DRIFT_BASELINE_STATS_PATH}")
 
     # Log baseline statistics to MLflow
     mlflow.log_metric("baseline_image_mean_r", baseline_stats['image_statistics']['mean_r'])
@@ -884,7 +884,7 @@ def main():
     mlflow.log_metric("baseline_class_1_count", baseline_stats['class_distribution']['class_1_count'])
     mlflow.log_metric("baseline_confidence_mean", baseline_stats['confidence_statistics']['mean'])
     mlflow.log_metric("baseline_confidence_std", baseline_stats['confidence_statistics']['std'])
-    mlflow.log_artifact(drift_baseline_stats_path, "drift_detection")
+    mlflow.log_artifact(DRIFT_BASELINE_STATS_PATH, "drift_detection")
 
     # ---- 5. Save model and results ----#
     print("\nSaving model artifacts...")
@@ -896,14 +896,14 @@ def main():
         'input_shape': (3, 64, 64),
         'output_shape': (1,),
         'threshold': optimal_threshold,
-        'num_classes': num_classes,
-    }, pytorch_model_path)
-    print(f"CNN model saved to {pytorch_model_path}")
+        'num_classes': NUM_CLASSES,
+    }, PYTORCH_MODEL_PATH)
+    print(f"CNN model saved to {PYTORCH_MODEL_PATH}")
 
     # Save model results
-    with open(model_results_path, "w") as results_file:
+    with open(MODEL_RESULTS_PATH, "w") as results_file:
         json.dump(test_results, results_file, indent=2)
-    print(f"Model results saved to {model_results_path}")
+    print(f"Model results saved to {MODEL_RESULTS_PATH}")
 
     mlflow.log_param("classification_threshold", optimal_threshold)
 
@@ -916,7 +916,7 @@ def main():
 
     # Register the logged model in the model registry, then wait until it is usable
     model_uri = f"runs:/{run.info.run_id}/model_pyfunc"
-    model_details = mlflow.register_model(model_uri=model_uri, name=model_name)
+    model_details = mlflow.register_model(model_uri=model_uri, name=MODEL_NAME)
     wait_until_ready(model_details.name, model_details.version)
 
     print(f"Model registered successfully:")
@@ -928,17 +928,17 @@ def main():
     # archive_existing_versions=True moves any older Staging version to Archived
     client = MlflowClient()
     client.transition_model_version_stage(
-        name=model_name,
+        name=MODEL_NAME,
         version=model_details.version,
         stage="Staging",
         archive_existing_versions=True,
     )
     # Tags and the "best" alias make this version easy to find in the registry
-    client.set_model_version_tag(model_name, model_details.version, "deployed_to", "staging")
-    client.set_model_version_tag(model_name, model_details.version, "task", "classification")
-    client.set_registered_model_alias(name=model_name, alias="best", version=str(model_details.version))
+    client.set_model_version_tag(MODEL_NAME, model_details.version, "deployed_to", "staging")
+    client.set_model_version_tag(MODEL_NAME, model_details.version, "task", "classification")
+    client.set_registered_model_alias(name=MODEL_NAME, alias="best", version=str(model_details.version))
 
-    print(f"Successfully transitioned {model_name} version {model_details.version} to Staging")
+    print(f"Successfully transitioned {MODEL_NAME} version {model_details.version} to Staging")
     pprint(dict(model_details))
 
     mlflow.end_run()
@@ -952,7 +952,7 @@ def main():
     print(f"  Test samples: {len(test_loader.dataset)}")
     print(f"  Optimal threshold: {optimal_threshold:.4f}")
     print(f"  Test F1-score: {test_results['f1_score']:.4f}")
-    print(f"  Registered model: {model_name} version {model_details.version} (Staging)")
+    print(f"  Registered model: {MODEL_NAME} version {model_details.version} (Staging)")
 
 # ----------------------------- RUNNING THE CODE:
 if __name__ == "__main__":

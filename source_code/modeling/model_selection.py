@@ -16,14 +16,14 @@ from mlflow.tracking import MlflowClient
 from source_code.helper import setup_mlflow_tracking
 
 from source_code.config import (
-    experiment_name,
-    model_name
+    EXPERIMENT_NAME,
+    MODEL_NAME
 )
 
 from source_code.config import (
-    model_results_path,
-    artifact_path,
-    export_dir
+    MODEL_RESULTS_PATH,
+    ARTIFACT_PATH,
+    MODEL_PATH
 )
 
 # ----------------
@@ -40,22 +40,22 @@ def get_production_model(client):
     """
     # First, try to get the model with the alias "Production"
     try:
-        model = client.get_model_version_by_alias(name=model_name, alias="Production")
+        model = client.get_model_version_by_alias(name=MODEL_NAME, alias="Production")
         if model:
-            print('Production model name: ', model_name)
+            print('Production model name: ', MODEL_NAME)
             print('Production model version:', model.version)
             print('Production model run id:', model.run_id)
-            return f"models:/{model_name}@Production", model.version, model.run_id
+            return f"models:/{MODEL_NAME}@Production", model.version, model.run_id
     except Exception:
         pass
 
     # Fall back to checking stage="Production"
-    for model in client.search_model_versions(f"name='{model_name}'"):
+    for model in client.search_model_versions(f"name='{MODEL_NAME}'"):
         if dict(model).get('current_stage') == 'Production':
-            print('Production model name: ', model_name)
+            print('Production model name: ', MODEL_NAME)
             print('Production model version:', model.version)
             print('Production model run id:', model.run_id)
-            return f"models:/{model_name}/{model.version}", model.version, model.run_id
+            return f"models:/{MODEL_NAME}/{model.version}", model.version, model.run_id
 
     print('No model in production')
     return None, None, None
@@ -99,34 +99,34 @@ def resolve_model_uri(client):
     
     # 1. check for Production alias model
     try:
-        mv = client.get_model_version_by_alias(name=model_name, alias="Production")
+        mv = client.get_model_version_by_alias(name=MODEL_NAME, alias="Production")
         source = getattr(mv, "source", None) or mv.storage_location
-        return source, f"{model_name} version {mv.version} (Production alias)"
+        return source, f"{MODEL_NAME} version {mv.version} (Production alias)"
     except Exception:
         pass
 
     # 2. (no Production alias found) check for newest version
     try:
-        versions = client.search_model_versions(f"name='{model_name}'")
+        versions = client.search_model_versions(f"name='{MODEL_NAME}'")
         if versions:
             mv = max(versions, key=lambda v: int(v.version))
             source = getattr(mv, "source", None) or mv.storage_location
-            return source, f"{model_name} version {mv.version} (newest registered; no Production alias)"
+            return source, f"{MODEL_NAME} version {mv.version} (newest registered; no Production alias)"
     except Exception:
         pass
 
     # 3. if neither 1. or 2. work, use the latest run's artifact
-    runs = mlflow.search_runs(experiment_names=[experiment_name], max_results=1, order_by=["start_time DESC"])
+    runs = mlflow.search_runs(experiment_names=[EXPERIMENT_NAME], max_results=1, order_by=["start_time DESC"])
     if runs.empty:
-        raise RuntimeError(f"No registered {model_name} model and no runs in experiment {experiment_name} - nothing to export")
-    return f"runs:/{runs.iloc[0].run_id}/{artifact_path}", "latest run artifact (nothing registered)"
+        raise RuntimeError(f"No registered {MODEL_NAME} model and no runs in experiment {EXPERIMENT_NAME} - nothing to export")
+    return f"runs:/{runs.iloc[0].run_id}/{ARTIFACT_PATH}", "latest run artifact (nothing registered)"
 
 # ----------------
 
 
 def main():
 
-    setup_mlflow_tracking(experiment_name)
+    setup_mlflow_tracking(EXPERIMENT_NAME)
     print("MLflow tracking URI:", mlflow.get_tracking_uri())
 
 
@@ -134,7 +134,7 @@ def main():
     #    choose most suitable model from candidates,
     #    test F1 score is the discriminant
 
-    experiment = mlflow.get_experiment_by_name(experiment_name)
+    experiment = mlflow.get_experiment_by_name(EXPERIMENT_NAME)
     experiment_ids = [experiment.experiment_id]
     experiment_ids
 
@@ -148,7 +148,7 @@ def main():
     print("Test F1-score:", experiment_best.get("metrics.test_f1_score"))
     experiment_best
 
-    with open(model_results_path, "r") as f:
+    with open(MODEL_RESULTS_PATH, "r") as f:
         model_results = json.load(f)
     pprint(model_results["classification_report"])
 
@@ -199,41 +199,41 @@ def main():
     # 3. promote best model (selected in step 2.)
 
     # Find the registered version that belongs to the winning run
-    versions = [mv for mv in client.search_model_versions(f"name='{model_name}'") if mv.run_id == run_id]
+    versions = [mv for mv in client.search_model_versions(f"name='{MODEL_NAME}'") if mv.run_id == run_id]
     if not versions:
         print("Run was not registered yet, registering it now")
 
         # !!! POTENTIAL ISSUE: see comment in step 2. for why this code might crash due to the run_id value
-        model_details = mlflow.register_model(f"runs:/{run_id}/{artifact_path}", name=model_name)
+        model_details = mlflow.register_model(f"runs:/{run_id}/{ARTIFACT_PATH}", name=MODEL_NAME)
         version = model_details.version
     else:
         version = versions[0].version
 
-    print(f"Promoting {model_name} version {version}")
+    print(f"Promoting {MODEL_NAME} version {version}")
 
     # Always via Staging
-    model_version_details = dict(client.get_model_version(name=model_name, version=version))
+    model_version_details = dict(client.get_model_version(name=MODEL_NAME, version=version))
     if model_version_details['current_stage'] != 'Staging':
         client.transition_model_version_stage(
-            name=model_name,
+            name=MODEL_NAME,
             version=version,
             stage="Staging",
             archive_existing_versions=True,
         )
-        wait_for_deployment(model_name= model_name, version= version, client= client, stage= 'Staging')
+        wait_for_deployment(model_name= MODEL_NAME, version= version, client= client, stage= 'Staging')
 
     # And to Production (we only get here if the comparison above decided we should)
     if run_id is not None:
         client.transition_model_version_stage(
-            name=model_name,
+            name=MODEL_NAME,
             version=version,
             stage="Production",
             archive_existing_versions=True,
         )
-        wait_for_deployment(model_name= model_name, version= version, client= client, stage= 'Production')
-        client.set_registered_model_alias(name=model_name, alias="Production", version=str(version))
-        client.set_model_version_tag(model_name, version, "deployed_to", "production")
-        print(f"{model_name} version {version} is now in Production")
+        wait_for_deployment(model_name= MODEL_NAME, version= version, client= client, stage= 'Production')
+        client.set_registered_model_alias(name=MODEL_NAME, alias="Production", version=str(version))
+        client.set_model_version_tag(MODEL_NAME, version, "deployed_to", "production")
+        print(f"{MODEL_NAME} version {version} is now in Production")
 
 
     # 4. save the serving model to the "models/model" directory
@@ -243,13 +243,13 @@ def main():
     print(f"Exporting: {description}")
     print(f"  Source: {model_uri}")
 
-    Path(export_dir).parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=Path(export_dir).parent) as tmp:
+    Path(MODEL_PATH).parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=Path(MODEL_PATH).parent) as tmp:
         download_dir = mlflow.artifacts.download_artifacts(artifact_uri=model_uri, dst_path=tmp)
-        if Path(export_dir).exists():
-            shutil.rmtree(export_dir)
-        shutil.move(str(download_dir), export_dir)
-    print(f"  Exported to: {Path(export_dir).resolve()}")
+        if Path(MODEL_PATH).exists():
+            shutil.rmtree(MODEL_PATH)
+        shutil.move(str(download_dir), MODEL_PATH)
+    print(f"  Exported to: {Path(MODEL_PATH).resolve()}")
 
 
     # 5. save the serving model also via cloudpickle
@@ -257,7 +257,7 @@ def main():
     #    it is stored in the "models/pickle_model" directory
 
     # load model
-    pyfunc_model = mlflow.pyfunc.load_model(export_dir)
+    pyfunc_model = mlflow.pyfunc.load_model(MODEL_PATH)
     model = pyfunc_model.unwrap_python_model()
 
     # save model with cloudpickle
@@ -270,13 +270,13 @@ def main():
 
     # 6. Bake the version info into the export for the /version endpoint
     try:
-        prod_mv = client.get_model_version_by_alias(name=model_name, alias="Production")
+        prod_mv = client.get_model_version_by_alias(name=MODEL_NAME, alias="Production")
         trained_at = datetime.fromtimestamp(client.get_run(prod_mv.run_id).info.start_time / 1000, tz=timezone.utc).isoformat()
         version_info = {"model_version": str(prod_mv.version), "trained_at": trained_at}
     except Exception:
         version_info = {"model_version": str(version), "trained_at": None}
 
-    with open(Path(export_dir) / "version.json", "w") as f:
+    with open(Path(MODEL_PATH) / "version.json", "w") as f:
         json.dump(version_info, f, indent=2)
     print("Version info:", version_info)
 

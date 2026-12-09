@@ -9,14 +9,14 @@ from torch.utils.data import DataLoader
 from pathlib import Path
 
 # Image specifications
-from source_code.config import (image_size,
-                                transform_mean,
-                                transform_std)
+from source_code.config import (IMAGE_SIZE,
+                                TRANSFORM_MEAN,
+                                TRANSFORM_STD)
 
 # Paths + batch size (batch size is used for creating data loaders)
-from source_code.config import (image_data_dir,
-                                metadata_path,
-                                batch_size)
+from source_code.config import (IMAGE_DATA_DIR,
+                                METADATA_PATH,
+                                BATCH_SIZE)
 
 from source_code.helper import (GlassVialDataset)
 
@@ -28,19 +28,19 @@ def define_transforms():
 
     # Training transforms with data augmentation
     train_transforms = transforms.Compose([
-        transforms.Resize(image_size),
+        transforms.Resize(IMAGE_SIZE),
         transforms.RandomHorizontalFlip(p=0.5),
         transforms.RandomRotation(10),
         transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
         transforms.ToTensor(),
-        transforms.Normalize(mean=transform_mean, std=transform_std),
+        transforms.Normalize(mean=TRANSFORM_MEAN, std=TRANSFORM_STD),
     ])
 
     # Validation transforms (val + test, no augmentation)
     val_transforms = transforms.Compose([
-        transforms.Resize(image_size),
+        transforms.Resize(IMAGE_SIZE),
         transforms.ToTensor(),
-        transforms.Normalize(mean=transform_mean, std=transform_std),
+        transforms.Normalize(mean=TRANSFORM_MEAN, std=TRANSFORM_STD),
     ])
 
     print("Training transforms: Resize, flip, rotation, jitter, ToTensor, Normalize")
@@ -50,13 +50,13 @@ def define_transforms():
 
 def load_image_dataset():
     """Load (image_path, label) pairs from the raw images and the metadata."""
-    print(f"Loading image dataset from {image_data_dir}")
-    print(f"Using metadata from {metadata_path}")
+    print(f"Loading image dataset from {IMAGE_DATA_DIR}")
+    print(f"Using metadata from {METADATA_PATH}")
 
-    if not Path(metadata_path).exists():
-        raise FileNotFoundError(f"Metadata file not found at {metadata_path}")
+    if not Path(METADATA_PATH).exists():
+        raise FileNotFoundError(f"Metadata file not found at {METADATA_PATH}")
 
-    metadata = pd.read_csv(metadata_path)
+    metadata = pd.read_csv(METADATA_PATH)
     print(f"Metadata loaded. Total entries: {len(metadata)}")
 
     image_dataset = []
@@ -64,7 +64,7 @@ def load_image_dataset():
     for _, row in metadata.iterrows():
         filename = row["filename"]
         label = int(row["class"])
-        image_path = Path(image_data_dir) / filename
+        image_path = Path(IMAGE_DATA_DIR) / filename
         if image_path.exists():
             image_dataset.append((image_path, label))
         else:
@@ -125,7 +125,7 @@ def split_dataset(image_dataset, train_ratio=0.70, val_ratio=0.15, test_ratio=0.
     return train_dataset, val_dataset, test_dataset
 
 
-def create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=batch_size):
+def create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=BATCH_SIZE):
     """Apply GlassVialDataset (from helper.py) to each split, so images are loaded
     and transformed when accessed, then build the train/val/test DataLoaders."""
     print(f"\nCreating DataLoaders with batch_size={batch_size}...")
@@ -161,5 +161,5 @@ def apply_preprocessing():
     train_dataset, val_dataset, test_dataset = split_dataset(image_dataset)
 
     # Apply transformations and make data loaders
-    train_loader, val_loader, test_loader = create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=batch_size)
+    train_loader, val_loader, test_loader = create_dataloaders(train_dataset, val_dataset, test_dataset, train_transforms, val_transforms, batch_size=BATCH_SIZE)
     return train_loader, val_loader, test_loader
