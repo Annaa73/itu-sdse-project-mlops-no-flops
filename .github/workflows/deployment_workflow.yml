@@ -2,7 +2,7 @@ permissions:
   contents: read
   packages: write
 
-name: deployment-pipeline
+name: deployment-workflow
 
 # workflow exclusively runs if:
 # - the event is a push
@@ -21,13 +21,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-      - name: Checkout code
+      - name: Checkout code             #every job needs to run this (because each starts an empty virtual machine)
         uses: actions/checkout@v7.0.1
 
       - name: Set up Go
         uses: actions/setup-go@v7.0.0
         with:
-          go-version-file: go.mod
+          go-version-file: go.mod   #we intentionally do not specify go version here but made it automatic (take version from go.mod)
           cache: false
 
       # in case of future addition of test files:
@@ -65,7 +65,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: model
-          path: models/pickle_model/model.pkl
+          path: models/pickle_model/model.pkl     #take whatever is here save it as an artifact for the run here, name it model
 
   # 3. model validation
   # tests the uploaded model against a target model on
@@ -74,11 +74,6 @@ jobs:
     needs: pipeline
     runs-on: ubuntu-latest
     steps:
-
-      - name: Checkout code
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
 
       - name: Run Model Inference Test Action
         uses: lasselundstenjensen/itu-sdse-project-model-validator@main
@@ -95,20 +90,23 @@ jobs:
 
       - uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          creds: ${{ secrets.AZURE_CREDENTIALS }}   #stored on Github as a secret
 
       - name: Create or update container app
         env:
-          RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+          RG: ${{ vars.AZURE_RESOURCE_GROUP }}      
           APP: ${{ vars.AZURE_APP_NAME }}
           ENV: mlops-itu-env
+
+        # EXISTING=$(az containerapp list -g "$RG...    - checks if the run already exists, looks for app name with our project ([?name=='$APP'])
+        # if yes -> update (image ghcr.io/$OWNER/model-serve:$NEW_TAG), if not -> create it using app.yaml
         run: |
           set -e
           az config set extension.use_dynamic_install=yes_without_prompt
           OWNER=${GITHUB_REPOSITORY_OWNER,,}
           IMAGE=ghcr.io/$OWNER/model-serve:$GITHUB_SHA
           SUB=$(az account show --query id -o tsv)
-          EXISTING=$(az containerapp list -g "$RG" --query "[?name=='$APP'].name" -o tsv)
+          EXISTING=$(az containerapp list -g "$RG" --query "[?name=='$APP'].name" -o tsv)     
           if [ -n "$EXISTING" ]; then
             NEW_TAG=$GITHUB_SHA
             az containerapp update \
@@ -148,14 +146,15 @@ jobs:
           cache: false
 
       # if the tests are run immediately, they rely on the old image:
-      # leave time for Azure to boot up the new image before testing
+      # leave time for Azure to boot up the new image before testing (sleep)
       - name: Wait for Azure to switch to new image
-        run: sleep 300
+        run: sleep 300                                       
 
       # in case of future addition of test files:
       # "." only runs test files in the root directory, 
-      # "./..." runs every test file in the repo
+      # "./..." runs every test file in the repo (not just in root)
+      # tag means run just test with this specific tag (deployment)
       - name: Run Go deployment tests
         env:
-          MODEL_URL: https://mlops-itu-noflops.graydesert-0cd3d5a6.germanywestcentral.azurecontainerapps.io
-        run: go test -tags deployment ./...
+          MODEL_URL: https://mlops-itu-noflops.graydesert-0cd3d5a6.germanywestcentral.azurecontainerapps.io   #we set it in environment so then it is automatically found by 'os.Getenv'
+        run: go test -tags deployment ./...       
