@@ -168,5 +168,67 @@ The concrete deployment implementation relies on a CLI Azure prompt, completed b
 
 ## 9. How to Run the Code
 
+### 9.1. Prerequisites
+
+Before running the project, the following tools must be installed: (TO DO: ADD VERSIONS)
+
+- Python 3.13 – for the machine learning application.
+- uv – for Python dependency and environment management.
+- Go – for the Dagger pipeline implementation.
+- Docker – required by Dagger to execute containerized pipeline operations.
+- DVC – for retrieving the dataset from the configured remote storage.
+
+### 9.2. Environment setup
+
+First, clone the repository and navigate to its root directory:
+```python
+git clone https://github.com/Annaa73/itu-sdse-project-mlops-no-flops.git
+cd itu-sdse-project-mlops-no-flops
+```
+Install the Python dependencies using uv:
+```python
+uv sync
+```
+This creates or updates the local Python environment based on the dependencies specified in pyproject.toml and uv.lock.
+
+### 9.3. Running the MLOps pipeline
+
+The complete MLOps pipeline can be executed from the repository root using:
+```python
+go run pipeline.go
+```
+This starts the Go-based Dagger pipeline, which coordinates the different stages of the workflow:
+1. Data retrieval through DVC.
+2. Data preprocessing and model training.
+3. Model selection.
+4. Container image creation and publishing (if required)
+
+### 9.4. Running individual stages
+
+The Python stages can also be executed individually when developing or debugging the application:
+```python
+uv run python -m source_code.dataset
+```
+This executes the dataset preparation stage. The other Python modules can similarly be run independently, for example:
+```python
+uv run python -m source_code.modeling.train
+uv run python -m source_code.modeling.model_selection
+```
+
+### 9.5. Running tests
+
+
 
 ## 10. Conclusion and Reflections
+
+The main objective of this project was to transform an existing notebook-based image classification application into a more structured and automated MLOps system. Rather than focusing on improving the classification model itself, the project concentrated on applying software engineering principles to the machine learning lifecycle.
+
+The resulting solution brings together several tools to support different stages of the workflow. The original notebooks were refactored into modular Python components, while DVC and MLflow support data management, experiment tracking, and model selection. A Go-based Dagger pipeline orchestrates main stages, and GitHub Actions automates testing and deployment workflows. Finally, Docker, GHCR, and Azure Container Apps provide the infrastructure for packaging and deploying the model-serving application.
+
+One of the main takeaways from the project was the importance of treating a machine learning application as a software system rather than just a model. A working model is only one part of the solution: its surrounding infrastructure must also support reproducibility, maintainability, testing, and deployment. Separating the application into smaller modules and automating the workflow helped establish a clearer structure and reduced the need for manual execution of individual steps.
+
+The project also demonstrated the complexity of integrating different tools into one workflow. Each component has its own configuration and responsibilities, and ensuring that data, model artifacts, dependencies, and execution environments work together requires careful coordination. In particular, implementing the pipeline and connecting it to the CI/CD workflows highlighted the importance of making the process consistent across local development, testing, and deployment.
+
+Although the project establishes an end-to-end workflow, there are still opportunities for further improvement. Future work could include expanding the automated test coverage or improving monitoring and logging of the deployed application. 
+
+Overall, the project provided practical experience in applying MLOps and software engineering concepts to an existing machine learning application. It demonstrated how modularization, pipeline orchestration, automated testing, and CI/CD can help move a machine learning solution from an experimental notebook environment towards a reproducible and deployable system.
