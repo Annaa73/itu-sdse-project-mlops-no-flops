@@ -154,6 +154,12 @@ A few helper functions are also present. Their role is to carry out simple steps
 
 ## 6. Testing and Quality Assurance
 
+Testing is automated in the GitHub Actions workflows at three levels:
+
+- **Pipeline unit tests** (<tt>pipeline_test.go</tt>): check that the image reference is built correctly and that the image is only published on pushes to main. Runs first in both workflows.
+- **Model validation**: the trained model is checked by the provided validator (https://github.com/lasselundstenjensen/itu-sdse-project-model-validator). Runs in both workflows, and a failing model is not deployed.
+- **Deployment tests** (<tt>deploy_test.go</tt>): check that the deployed app's endpoints respond correctly. Runs only after deployment.
+
 
 ## 7. Deployment and Serving
 
@@ -213,7 +219,12 @@ uv run python -m source_code.modeling.model_selection
 ```
 
 ### 8.5. Running tests
-
+The tests can also be run individually from the repository root:
+```bash
+go test -tags unit .                              # pipeline unit tests
+MODEL_URL=<app-url> go test -tags deployment .    # deployment tests
+```
+Tests are restricted by build tags, so <tt>go test .</tt> without a tag runs nothing.
 
 
 ## 9. Conclusion and Reflections
