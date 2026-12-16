@@ -67,6 +67,7 @@ itu-sdse-project-mlops-no-flops/
 ├── infra/
 │   └── azure/              # Azure deployment configuration
 │
+├── models/                 # Model artifact
 ├── notebooks/              # Original Jupyter notebooks
 ├── source_code/            # Modular Python application code
 │
@@ -115,6 +116,7 @@ Similarly, <tt>go.mod</tt> and <tt>go.sum</tt> manage the dependencies required 
 The repository makes use of two GitHub Workflows, one automating the entire process from data loading to webapp deployment, and another stopping at model selection.
 
 ### 4.1 Full Workflow
+
 Two main blocks build the full workflow, contained in <tt>deployment_workflow.yml</tt>: pipeline execution and webapp deployment, with more details in the coming sections. <br>
 Pipeline unit checks, validation of the resulting model, and deployment checks are also performed. <br>
 It culminates with the creation / update of the Azure app.
@@ -122,6 +124,7 @@ It culminates with the creation / update of the Azure app.
 The workflow is exclusively triggered by push events on the main branch, automating the update of the Azure app every time the codebase is changed.
 
 ### 4.2 Test Workflow
+
 The workflow carried out by <tt>pr_checks.yml</tt> is essentially only the pipeline block of the full workflow, together with unit tests and model validation. The resulting image is not stored, and the Azure webapp is not updated.
 
 This workflow is used to ensure that potential code changes do not result in fatal issues before being integrated in the repository, and is therefore triggered by pull request events: alongside human verification, it contributes to assess the safety of the proposed updates.
@@ -132,6 +135,7 @@ This workflow is used to ensure that potential code changes do not result in fat
 The Go-based Dagger Pipeline is a fundamental block of the automation, using the dvc-tracked data and the python code to ultimately build the Docker image containing the working model, ready to be used for deployment.
 
 ### 5.1 Pipeline Stages
+
 The pipeline automatically carries out the following steps, which progressively build the final image:
 1. data loading via DVC
 2. data preprocessing and model training
@@ -147,6 +151,7 @@ We distinguish between two types of pipeline executions:
 A check for the execution type is embedded in the implementation, allowing for one unified versatile <tt>pipeline.go</tt> file.
 
 ### 5.2 Technical Details
+
 The pipeline is built via modular Go functions, each tackling one of the stages presented above. A unified <tt>Pipeline()</tt> function assembles the final image through the use of these modular functions.
 
 A few helper functions are also present. Their role is to carry out simple steps, such as building the reference link to which the final image will be uploaded, or verifying the type of execution.
@@ -156,9 +161,9 @@ A few helper functions are also present. Their role is to carry out simple steps
 
 Testing is automated in the GitHub Actions workflows at three levels:
 
-- **Pipeline unit tests** (<tt>pipeline_test.go</tt>): check that the image reference is built correctly and that the image is only published on pushes to main. Runs first in both workflows.
+- **Pipeline unit tests** (<tt>pipeline_test.go</tt>): check that the image reference is built correctly and that the image is only published on pushes to main. Run first in both workflows.
 - **Model validation**: the trained model is checked by the provided validator (https://github.com/lasselundstenjensen/itu-sdse-project-model-validator). Runs in both workflows, and a failing model is not deployed.
-- **Deployment tests** (<tt>deploy_test.go</tt>): check that the deployed app's endpoints respond correctly. Runs only after deployment.
+- **Deployment tests** (<tt>deploy_test.go</tt>): check that the deployed app's endpoints respond correctly. Run only after deployment.
 
 
 ## 7. Deployment and Serving
@@ -173,13 +178,12 @@ The concrete deployment implementation relies on a CLI Azure prompt, completed b
 
 ### 8.1. Prerequisites
 
-Before running the project, the following tools must be installed: (TO DO: ADD VERSIONS)
+Before running the project, the following tools must be installed:
 
 - Python 3.13 – for the machine learning application.
 - uv – for Python dependency and environment management.
-- Go – for the Dagger pipeline implementation.
+- Go 1.26.1 or newer – for the Dagger pipeline implementation.
 - Docker – required by Dagger to execute containerized pipeline operations.
-- DVC – for retrieving the dataset from the configured remote storage.
 
 ### 8.2. Environment setup
 
@@ -204,7 +208,9 @@ This starts the Go-based Dagger pipeline, which coordinates the different stages
 1. Data retrieval through DVC.
 2. Data preprocessing and model training.
 3. Model selection.
-4. Container image creation and publishing (if required)
+4. Container image creation and publishing (publishing only on pushes to main).
+
+The pipeline saves the resulting model artifact to <tt>models/pickle_model/model.pkl</tt>.
 
 ### 8.4. Running individual stages
 
