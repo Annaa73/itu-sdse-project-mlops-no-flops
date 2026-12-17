@@ -113,19 +113,19 @@ Similarly, <tt>go.mod</tt> and <tt>go.sum</tt> manage the dependencies required 
 
 ## 4. Workflows
 
-The repository makes use of two GitHub Workflows, one automating the entire process from data loading to webapp deployment, and another stopping at model selection.
+The repository makes use of two GitHub Workflows, one automating the entire process from data loading to webapp deployment, and another stopping at model selection. Both ensure that the pipeline generating the final model works, and both produce a model artifact object.
 
 ### 4.1 Full Workflow
 
 Two main blocks build the full workflow, contained in <tt>deployment_workflow.yml</tt>: pipeline execution and webapp deployment, with more details in the coming sections. <br>
-Pipeline unit checks, validation of the resulting model, and deployment checks are also performed. <br>
+Pipeline unit checks, model artifact upload, validation of the resulting model, and deployment checks are also performed. <br>
 It culminates with the creation / update of the Azure app.
 
 The workflow is exclusively triggered by push events on the main branch, automating the update of the Azure app every time the codebase is changed.
 
 ### 4.2 Test Workflow
 
-The workflow carried out by <tt>pr_checks.yml</tt> is essentially only the pipeline block of the full workflow, together with unit tests and model validation. The resulting image is not stored, and the Azure webapp is not updated.
+The workflow carried out by <tt>pr_checks.yml</tt> is essentially only the pipeline block of the full workflow, together with unit tests, model artifact upload, and model validation. The resulting image is not stored, and the Azure webapp is not updated.
 
 This workflow is used to ensure that potential code changes do not result in fatal issues before being integrated in the repository, and is therefore triggered by pull request events: alongside human verification, it contributes to assess the safety of the proposed updates.
 
