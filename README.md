@@ -38,7 +38,7 @@ The overall system consists of several interconnected components that together s
 
 - **Python application:** Contains the modular implementation of the different stages, including data preparation, model training, model selection, and model serving.
 
-- **DVC:** Manages dataset references and enables the retrieval of training and test data from an external object store.
+- **DVC:** Manages dataset references and enables the retrieval of training and test data from an external object store (using boto3).
 
 - **MLflow:** Tracks training experiments and metrics, and supports model selection and model serving.
 
@@ -67,7 +67,8 @@ itu-sdse-project-mlops-no-flops/
 ├── infra/
 │   └── azure/              # Azure deployment configuration
 │
-├── models/                 # Model artifact
+├── artifacts/              # Image statistics, model statistics, class names (generated)
+├── models/                 # Model artifact (generated)
 ├── notebooks/              # Original Jupyter notebooks
 ├── source_code/            # Modular Python application code
 │
@@ -85,6 +86,7 @@ itu-sdse-project-mlops-no-flops/
 ├── requirements.txt        # Python dependencies
 └── uv.lock                 # Locked Python dependency versions for reproducible environments
 ```
+The artifacts/ and models/ directories are not visible in the fresh clone as those are only generated after the pipeline runs.
 
 ### 3.1. Application code
 
@@ -100,7 +102,7 @@ The <tt>.github/workflows/</tt> directory contains the GitHub Actions workflows 
 
 ### 3.3. Data and infrastructure
 
-The <tt>data/</tt> directory contains the DVC files referencing the dataset, which is downloaded into this directory when the dataset stage runs, while <tt>.dvc/</tt> contains configuration and metadata used by DVC to manage data versioning and retrieval.
+The <tt>data/</tt> directory contains the DVC files referencing the dataset metadata. The images are downloaded into this directory when the dataset stage runs, while <tt>.dvc/</tt> contains configuration and metadata used by DVC to manage data versioning and retrieval.
 
 The <tt>infra/azure/</tt> directory contains the configuration used for deploying the model-serving application to Azure Container Apps. 
 
@@ -113,7 +115,7 @@ Similarly, <tt>go.mod</tt> and <tt>go.sum</tt> manage the dependencies required 
 
 ## 4. Workflows
 
-The repository makes use of two GitHub Workflows, one automating the entire process from data loading to webapp deployment, and another stopping at model selection. Both ensure that the pipeline generating the final model works, and both produce a model artifact object.
+The repository makes use of two GitHub Action Workflows, one automating the entire process from data loading to webapp deployment, and another stopping at model selection. Both ensure that the pipeline generating the final model works, and both produce a model artifact object.
 
 ### 4.1 Full Workflow
 
@@ -121,13 +123,13 @@ Two main blocks build the full workflow, contained in <tt>deployment_workflow.ym
 Pipeline unit checks, model artifact upload, validation of the resulting model, and deployment checks are also performed. <br>
 It culminates with the creation / update of the Azure app.
 
-The workflow is exclusively triggered by push events on the main branch, automating the update of the Azure app every time the codebase is changed.
+The workflow is exclusively triggered by push events on the main branch, automating the update of the Azure app every time the codebase is changed and checks passed.
 
 ### 4.2 Test Workflow
 
 The workflow carried out by <tt>pr_checks.yml</tt> is essentially only the pipeline block of the full workflow, together with unit tests, model artifact upload, and model validation. The resulting image is not stored, and the Azure webapp is not updated.
 
-This workflow is used to ensure that potential code changes do not result in fatal issues before being integrated in the repository, and is therefore triggered by pull request events: alongside human verification, it contributes to assess the safety of the proposed updates.
+This workflow is used to ensure that potential code changes do not result in fatal issues before being integrated in the repository, and is therefore triggered by pull request events: alongside human verification, it contributes to assessment of the safety of the proposed updates.
 
 
 ## 5. MLOps Pipeline
@@ -137,7 +139,7 @@ The Go-based Dagger Pipeline is a fundamental block of the automation, using the
 ### 5.1 Pipeline Stages
 
 The pipeline automatically carries out the following steps, which progressively build the final image:
-1. data loading via DVC
+1. data loading via DVC and boto3
 2. data preprocessing and model training
 3. model selection
 4. ghcr.io image uploading (if required)
@@ -183,7 +185,8 @@ Before running the project, the following tools must be installed:
 - Python 3.13 – for the machine learning application.
 - uv – for Python dependency and environment management.
 - Go 1.26.1 or newer – for the Dagger pipeline implementation.
-- Docker – required by Dagger to execute containerized pipeline operations.
+- Docker – required by Dagger to execute containerized pipeline operations
+- Git - for cloning the repository
 
 ### 8.2. Environment setup
 
@@ -200,6 +203,8 @@ This creates or updates the local Python environment based on the dependencies s
 
 ### 8.3. Running the MLOps pipeline
 
+Make sure Docker Desktop is running on your machine.
+
 The complete MLOps pipeline can be executed from the repository root using:
 ```bash
 go run pipeline.go
@@ -211,6 +216,8 @@ This starts the Go-based Dagger pipeline, which coordinates the different stages
 4. Container image creation and publishing (publishing only on pushes to main).
 
 The pipeline saves the resulting model artifact to <tt>models/pickle_model/model.pkl</tt>.
+
+The first execution takes several minutes and finishes without printing any message.
 
 ### 8.4. Running individual stages
 
